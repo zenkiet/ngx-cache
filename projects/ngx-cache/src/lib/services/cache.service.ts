@@ -15,7 +15,7 @@ import {
 } from 'rxjs';
 import { CACHE_CONFIG, CACHE_STORAGE } from '../tokens';
 import { Router } from '@angular/router';
-import { CacheConfig } from '../models';
+import { CacheConfig, CacheEntry, CachePage } from '../models';
 import { toSignal } from '@angular/core/rxjs-interop';
 
 interface CacheRecord {
@@ -62,7 +62,7 @@ export class CacheService {
   }
 
   wrap<T>(key: string, factory: () => Observable<T>): Observable<T> {
-    if (!this._config.enabled || this.scope === null) {
+    if (!this._config.enabled || this.scope === null || !this._isCacheablePage()) {
       return factory();
     }
 
@@ -170,6 +170,31 @@ export class CacheService {
     return null;
   }
 
+  private _persist(
+    key: string,
+    value: unknown,
+    expiresAt: number | null,
+    isCurrent: () => boolean,
+  ): void {
+    if (this._storage.persistent === false || !isCurrent() || value == null) {
+      return;
+    }
+
+    try {
+      const snapshot =
+        typeof structuredClone === 'function'
+          ? structuredClone(value)
+          : JSON.parse(JSON.stringify(value));
+      const entry: CacheEntry = { value: snapshot, persistedAt: Date.now(), expiresAt };
+      this._storage.set(key, entry).then(
+        () => this._log('Persisted', 'blue', key),
+        () => undefined,
+      );
+    } catch {
+      this._log('Failed to persist', 'red', key);
+    }
+  }
+
   private _scopePrefix(scope: string): string {
     const { version } = this._config;
     return version ? `v${version}::${scope}::` : `${scope}::`;
@@ -188,5 +213,31 @@ export class CacheService {
       return;
     }
     console.log(`%c[cache] ${label}`, `color: ${color}; font-weight: bold;`, ...args);
+  }
+
+  private _isCacheablePage(): boolean {
+    const { include, exclude } = this._config;
+    if (!include?.length && !exclude?.length) {
+      return true;
+    }
+
+    const url = (this._router?.url ?? '').split(/[?#]/)[0];
+
+    if (exclude?.some((page) => this._matches(url, page))) {
+      return false;
+    }
+
+    if (include?.length) {
+      return include.some((page) => this._matches(url, page));
+    }
+
+    return true;
+  }
+
+  private _matches(url: string, page: CachePage): boolean {
+    if (page instanceof RegExp) {
+      return page.test(url);
+    }
+    return url === page || url.startsWith(`${page}/`);
   }
 }

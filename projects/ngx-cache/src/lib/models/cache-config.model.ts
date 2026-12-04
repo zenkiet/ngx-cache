@@ -1,6 +1,8 @@
 import { Signal, Type } from '@angular/core';
 import { Observable } from 'rxjs';
 
+export type CachePage = string | RegExp;
+
 export type CacheStorageKind = 'memory' | 'indexed-db';
 
 export type CacheScope = string | Observable<string | undefined> | Signal<string | undefined>;
@@ -24,6 +26,9 @@ export interface CacheConfig {
   debug?: boolean;
   version?: string;
   scope?: CacheScope | (() => CacheScope);
+
+  include?: CachePage[];
+  exclude?: CachePage[];
 
   storage?: CacheStorageKind | Type<CacheStorage>;
 
